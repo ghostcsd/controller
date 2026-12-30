@@ -34,8 +34,11 @@ inline std::vector<Category> g_categories = {
         {Kind::Bool, "Hold Right Click", 1},
         {Kind::Slider, "Range", 4.0f, 1.0f, 4.0f},
         {Kind::Slider, "Smoothness", 5.0f, 1.0f, 10.0f},
+        // Keep Targets fourth: the code reads settings by position.
+
         {Kind::Multi, "Targets", 0, 0, 1,
-         {"Players", "Mobs", "Animals"}, 2}
+         {"Players", "Mobs", "Animals"}, 2},
+        {Kind::Slider, "Max angle", 60, 10, 180}
     }}
 }},
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},

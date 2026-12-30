@@ -16,6 +16,7 @@
 namespace {
 JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
 bool ready, tried, holdingJump; int delay, total;
+jmethodID eyeY, getPitch, setYaw, setPitch, canSee;
 std::string error;
 struct Pos { double x, y, z, dist; float yaw; int kind; }; // kind: 0 box, 1 zombie, 2 player
 int savedFov; jfieldID fOptionValue; jmethodID setValue, valueOf; jclass Integer;
@@ -88,6 +89,10 @@ bool Connect(JNIEnv* env) {
     M(setValue, Option, "method_41748", "(Ljava/lang/Object;)V")
     fOptionValue = env->GetFieldID(Option, "field_37868", "Ljava/lang/Object;"); // optional: allows FOV above 110
     if (!fOptionValue) env->ExceptionClear();
+    M(eyeY, Entity, "method_23320", "()D") M(getPitch, Entity, "method_36455", "()F")
+    M(setYaw, Entity, "method_36456", "(F)V") M(setPitch, Entity, "method_36457", "(F)V")
+    canSee = env->GetMethodID(Living, "method_6057", "(Lnet/minecraft/class_1297;)Z"); // optional wall check
+    if (!canSee) env->ExceptionClear();
     M(tickMethod, Minecraft, "method_1574", "()V")
     return true;
 }
@@ -98,6 +103,40 @@ void SetFov(JNIEnv* env, jobject options, int fov) {
     jobject boxed = env->CallStaticObjectMethod(Integer, valueOf, fov);
     if (fOptionValue) env->SetObjectField(option, fOptionValue, boxed);
     else env->CallVoidMethod(option, setValue, boxed);
+}
+
+// Turns part of the way toward the target closest to the crosshair, once per tick.
+void AimAssist(JNIEnv* env, jobject player, jobject world) {
+    Module* aim = Find("Aim Assist");
+    if (!aim || !aim->enabled) return;
+    auto& s = aim->settings; // hold, range, smoothness, targets, max angle
+    if (s[0].value > 0 && !(GetAsyncKeyState(VK_RBUTTON) & 0x8000)) return;
+    const double deg = 57.29577951;
+    double px = env->CallDoubleMethod(player, getX), py = env->CallDoubleMethod(player, eyeY), pz = env->CallDoubleMethod(player, getZ);
+    float yaw = env->CallFloatMethod(player, entityYaw), pitch = env->CallFloatMethod(player, getPitch);
+    double best = s[4].value, turnYaw = 0, turnPitch = 0;
+    jobject it = env->CallObjectMethod(env->CallObjectMethod(world, entities), iterator);
+    while (env->CallBooleanMethod(it, hasNext)) {
+        jobject e = env->CallObjectMethod(it, next);
+        unsigned bit = env->IsInstanceOf(e, Player) ? 1 : env->IsInstanceOf(e, Animal) ? 4 : env->IsInstanceOf(e, Mob) ? 2 : 0;
+        if ((s[3].mask & bit) && !env->IsSameObject(e, player) && env->CallBooleanMethod(e, alive)) {
+            double dx = env->CallDoubleMethod(e, getX) - px, dz = env->CallDoubleMethod(e, getZ) - pz;
+            double dy = env->CallDoubleMethod(e, eyeY) - 0.3 - py;
+            double flat = std::sqrt(dx * dx + dz * dz);
+            double y = std::remainder(std::atan2(dz, dx) * deg - 90 - yaw, 360.0);
+            double p = -std::atan2(dy, flat) * deg - pitch;
+            double angle = std::sqrt(y * y + p * p);
+            if (angle < best && std::sqrt(flat * flat + dy * dy) <= s[1].value
+                && (!canSee || env->CallBooleanMethod(player, canSee, e))) {
+                best = angle; turnYaw = y; turnPitch = p;
+            }
+        }
+        env->DeleteLocalRef(e);
+    }
+    if (best >= s[4].value) return;
+    double part = 1.0 / (std::max)(1.0f, s[2].value);
+    env->CallVoidMethod(player, setYaw, float(yaw + turnYaw * part));
+    env->CallVoidMethod(player, setPitch, float(std::clamp(pitch + turnPitch * part, -90.0, 90.0)));
 }
 
 void Tick(JNIEnv* env) {
@@ -136,6 +175,8 @@ void Tick(JNIEnv* env) {
         env->CallVoidMethod(sprint, setPressed, JNI_FALSE);
         holdingJump = false;
     }
+
+    if (!screen) AimAssist(env, player, world);
 
     Module* trigger = Find("Trigger Bot");
     if (delay > 0) --delay;

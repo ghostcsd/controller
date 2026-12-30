@@ -41,7 +41,15 @@ inline std::vector<Category> g_categories = {
 }},
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
                               {Kind::Slider, "Blocks per sec", 8, 6, 12}}} }},
-    {"Render", {}}, {"Player", {}},
+   {"Render", {
+    {"Hole Detector", {
+        {Kind::Bool, "Purple Highlights", 1},
+        {Kind::Bool, "Detect 1x2 Tunnels", 1},
+        {Kind::Bool, "Detect Staircases", 1},
+        {Kind::Slider, "Scan Range", 32.0f, 8.0f, 64.0f}
+    }}
+}},
+{"Player", {}},
 {"Misc", {
     {"ESP", {
         {Kind::Mode, "Show", 0, 0, 1,

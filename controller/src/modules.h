@@ -51,11 +51,13 @@ inline std::vector<Category> g_categories = {
 }},
 {"Player", {}},
 {"Misc", {
-    {"ESP", {
-        {Kind::Mode, "Show", 0, 0, 1,
-         {"Zombies", "Monsters", "All"}}
-    }},
-
+{"ESP", {
+    {Kind::Mode, "Show", 0, 0, 2,
+     {"Zombies", "Monsters", "All"}},
+    {Kind::Bool, "Skeleton ESP", 1},
+    {Kind::Bool, "Tracers", 1},
+    {Kind::Slider, "Tracer Thickness", 1.5f, 1.0f, 5.0f}
+}},
     {"Custom FOV", {
         {Kind::Slider, "FOV", 90, 30, 150}
     }},

@@ -20,7 +20,7 @@ set_target_properties(controller PROPERTIES OUTPUT_NAME controller_core)
 # The DLL is packed inside Controller.exe as a resource.
 file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/payload_$<CONFIG>.rc
      CONTENT "1 RCDATA \"$<TARGET_FILE:controller>\"\n")
-add_executable(injector src/injector.cpp ${CMAKE_BINARY_DIR}/payload_$<CONFIG>.rc)
+add_executable(injector src/injector.cpp src/app.rc ${CMAKE_BINARY_DIR}/payload_$<CONFIG>.rc)
 add_dependencies(injector controller)
 set_target_properties(injector PROPERTIES OUTPUT_NAME Controller)
 target_link_libraries(injector PRIVATE user32)

@@ -11,9 +11,10 @@
 #include <vector>
 #include "game.h"
 #include "modules.h"
+#include "patch.h"
 
 namespace {
-JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jlocation tickStart;
+JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
 bool ready, tried, holdingJump; int delay, total;
 std::string error;
 struct Pos { double x, y, z, dist; };
@@ -135,11 +136,54 @@ void Tick(JNIEnv* env) {
     }
 }
 
-void JNICALL OnBreakpoint(jvmtiEnv*, JNIEnv* env, jthread, jmethodID method, jlocation) {
-    if (method != tickMethod || env->PushLocalFrame(64) != 0) return;
+// Called by the first instruction of Minecraft.tick.
+void JNICALL HookTick(JNIEnv* env, jclass) {
+    if (env->PushLocalFrame(64) != 0) return;
     Tick(env);
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->PopLocalFrame(nullptr);
+}
+
+void JNICALL OnClassLoad(jvmtiEnv* t, JNIEnv*, jclass, jobject, const char* name, jobject, jint,
+                         const unsigned char* data, jint* newLength, unsigned char** newData) {
+    if (!hooking || !name || strcmp(name, "net/minecraft/class_310")) return;
+    patch::Bytes out = patch::tickCall(data, "method_1574");
+    if (out.empty() || t->Allocate(jlong(out.size()), newData) != 0) return;
+    memcpy(*newData, out.data(), out.size());
+    *newLength = jint(out.size());
+    patched = true;
+}
+
+// Breakpoints cannot be added to a running game, so rewrite tick with retransformation.
+bool Install(JNIEnv* env) {
+    jint count = 0; jclass* loaded = nullptr;
+    if (ti->GetLoadedClasses(&count, &loaded) != 0) return false;
+    for (jint i = 0; i < count && !Hook; ++i) { // left over from an earlier injection
+        char* sig = nullptr;
+        if (ti->GetClassSignature(loaded[i], &sig, nullptr) != 0) continue;
+        if (!strcmp(sig, "LControllerHook;")) Hook = (jclass)env->NewGlobalRef(loaded[i]);
+        ti->Deallocate((unsigned char*)sig);
+    }
+    ti->Deallocate((unsigned char*)loaded);
+    if (!Hook) {
+        jobject loader = nullptr;
+        ti->GetClassLoader(Minecraft, &loader);
+        patch::Bytes bytes = patch::hookClass();
+        jclass made = env->DefineClass("ControllerHook", loader, (const jbyte*)bytes.data(), jsize(bytes.size()));
+        if (!made) { env->ExceptionClear(); error = "Could not create the hook class"; return false; }
+        Hook = (jclass)env->NewGlobalRef(made);
+    }
+    JNINativeMethod native{(char*)"tick", (char*)"()V", (void*)HookTick};
+    jvmtiCapabilities caps{}; caps.can_retransform_classes = 1;
+    jvmtiEventCallbacks cb{}; cb.ClassFileLoadHook = OnClassLoad;
+    hooking = true;
+    int code = env->RegisterNatives(Hook, &native, 1);
+    if (!code) code = ti->AddCapabilities(&caps);
+    if (!code) code = ti->SetEventCallbacks(&cb, sizeof cb);
+    if (!code) code = ti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_CLASS_FILE_LOAD_HOOK, nullptr);
+    if (!code) code = ti->RetransformClasses(1, &Minecraft);
+    if (code || !patched) { error = "Could not hook the game tick, code " + std::to_string(code); return false; }
+    return true;
 }
 
 void DrawEsp(JNIEnv* env) {
@@ -190,18 +234,14 @@ void game::Frame() {
         if (!created || created(&vm, 1, &n) != JNI_OK || n == 0) { vm = nullptr; return; }
     }
     if (vm->GetEnv((void**)&env, JNI_VERSION_1_8) != JNI_OK) return;
-    if (!tried) {
-        tried = true;
+    static ULONGLONG lastTry = 0;
+    if (!ready && !tried && GetTickCount64() - lastTry > 2000) {
+        lastTry = GetTickCount64();
+        error.clear();
         if (env->PushLocalFrame(64) == 0) { ready = Connect(env); env->PopLocalFrame(nullptr); }
         if (ready) {
-            jvmtiCapabilities caps{}; caps.can_generate_breakpoint_events = 1;
-            jvmtiEventCallbacks cb{}; cb.Breakpoint = OnBreakpoint;
-            jlocation end;
-            ready = ti->AddCapabilities(&caps) == 0 && ti->SetEventCallbacks(&cb, sizeof cb) == 0
-                && ti->GetMethodLocation(tickMethod, &tickStart, &end) == 0
-                && ti->SetBreakpoint(tickMethod, tickStart) == 0
-                && ti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_BREAKPOINT, nullptr) == 0;
-            if (!ready) error = "Could not hook the game tick";
+            tried = true;
+            if (env->PushLocalFrame(64) == 0) { ready = Install(env); env->PopLocalFrame(nullptr); }
         }
     }
     if (ready) DrawEsp(env);
@@ -211,9 +251,13 @@ void game::Frame() {
 void game::Shutdown() {
     JNIEnv* env = nullptr;
     if (!ti || !vm || vm->GetEnv((void**)&env, JNI_VERSION_1_8) != JNI_OK) return;
+    if (hooking) { // Retransforming without the patch restores the original tick.
+        hooking = false;
+        ti->RetransformClasses(1, &Minecraft);
+        ti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_CLASS_FILE_LOAD_HOOK, nullptr);
+        env->UnregisterNatives(Hook);
+    }
     if (ready) {
-        ti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_BREAKPOINT, nullptr);
-        ti->ClearBreakpoint(tickMethod, tickStart);
         if (holdingJump) {
             jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
             env->CallVoidMethod(env->GetObjectField(env->GetObjectField(mc, fOptions), fJump), setPressed, JNI_FALSE);

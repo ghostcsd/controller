@@ -139,6 +139,39 @@ void AimAssist(JNIEnv* env, jobject player, jobject world) {
     env->CallVoidMethod(player, setPitch, float(std::clamp(pitch + turnPitch * part, -90.0, 90.0)));
 }
 
+// Hits the nearest selected target in range whenever the attack is charged.
+void KillAura(JNIEnv* env, jobject mc, jobject player, jobject world) {
+    Module* aura = Find("Kill Aura");
+    if (!aura || !aura->enabled || env->CallFloatMethod(player, cooldown, 0.0f) < 1.0f) return;
+    auto& s = aura->settings; // range, attack behind, targets
+    double px = env->CallDoubleMethod(player, getX), py = env->CallDoubleMethod(player, eyeY), pz = env->CallDoubleMethod(player, getZ);
+    float yaw = env->CallFloatMethod(player, entityYaw);
+    double best = s[0].value;
+    jobject target = nullptr;
+    jobject it = env->CallObjectMethod(env->CallObjectMethod(world, entities), iterator);
+    while (env->CallBooleanMethod(it, hasNext)) {
+        jobject e = env->CallObjectMethod(it, next);
+        unsigned bit = env->IsInstanceOf(e, Player) ? 1 : env->IsInstanceOf(e, Animal) ? 4 : env->IsInstanceOf(e, Mob) ? 2 : 0;
+        bool keep = false;
+        if ((s[2].mask & bit) && !env->IsSameObject(e, player) && env->CallBooleanMethod(e, alive)) {
+            double dx = env->CallDoubleMethod(e, getX) - px, dz = env->CallDoubleMethod(e, getZ) - pz;
+            double dy = env->CallDoubleMethod(e, eyeY) - 0.3 - py;
+            double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            double turn = std::remainder(std::atan2(dz, dx) * 57.29577951 - 90 - yaw, 360.0);
+            if (dist <= best && (s[1].value > 0 || std::fabs(turn) <= 90)
+                && (!canSee || env->CallBooleanMethod(player, canSee, e))) {
+                best = dist; keep = true;
+                if (target) env->DeleteLocalRef(target);
+                target = e;
+            }
+        }
+        if (!keep) env->DeleteLocalRef(e);
+    }
+    if (!target) return;
+    env->CallVoidMethod(env->GetObjectField(mc, fManager), attack, player, target);
+    env->CallVoidMethod(player, swing, env->GetStaticObjectField(Hand, fMainHand));
+}
+
 void Tick(JNIEnv* env) {
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
     jobject player = env->GetObjectField(mc, fPlayer), world = env->GetObjectField(mc, fWorld);
@@ -176,7 +209,7 @@ void Tick(JNIEnv* env) {
         holdingJump = false;
     }
 
-    if (!screen) AimAssist(env, player, world);
+    if (!screen) { AimAssist(env, player, world); KillAura(env, mc, player, world); }
 
     Module* trigger = Find("Trigger Bot");
     if (delay > 0) --delay;

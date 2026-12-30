@@ -42,7 +42,7 @@ inline std::vector<Category> g_categories = {
     }}
 }},
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
-                              {Kind::Slider, "Blocks per sec", 8, 6, 12}}} }},
+                              {Kind::Slider, "Blocks per sec", 8, 6, 100}}} }},
    {"Render", {
     {"Hole Detector", {
         {Kind::Bool, "Purple Highlights", 1},

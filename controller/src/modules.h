@@ -42,3 +42,4 @@ inline std::vector<Category> g_categories = {
          {"Ruby", "Default"}}
     }}
 }},
+};

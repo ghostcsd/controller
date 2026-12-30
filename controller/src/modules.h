@@ -16,14 +16,12 @@ struct Module {
 };
 struct Category { const char* name; std::vector<Module> modules; };
 
-// Combat entries are PLACEHOLDERS (UI only). Replace with your own list.
 inline std::vector<Category> g_categories = {
     {"Combat", {
-        {"Kill Aura", {{Kind::Slider, "Range", 3, 1, 3},
-                       {Kind::Mode, "Priority", 0, 0, 1, {"Distance", "Health", "Angle"}},
-                       {Kind::Multi, "Targets", 0, 0, 1, {"Players", "Mobs", "Animals"}, 1}}},
-        {"Trigger Bot", {{Kind::Slider, "Delay ticks", 1, 0, 10}, {Kind::Bool, "Weapon only", 1}}},
-        {"Auto Crit"},
+        {"Trigger Bot", {{Kind::Slider, "Delay ticks", 1, 0, 10},
+                         {Kind::Multi, "Targets", 0, 0, 1, {"Players", "Mobs", "Animals"}, 2}}},
     }},
-    {"Movement", {}}, {"Render", {}}, {"Player", {}}, {"Misc", {}},
+    {"Movement", { {"Bunny Hop"} }},
+    {"Render", { {"ESP", {{Kind::Mode, "Show", 0, 0, 1, {"Zombies", "Monsters", "All"}}}} }},
+    {"Player", {}}, {"Misc", {}},
 };

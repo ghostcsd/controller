@@ -6,6 +6,7 @@
 #include <imgui_impl_opengl3.h>
 #include <atomic>
 #include "menu.h"
+#include "game.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -76,11 +77,13 @@ void Render(HDC dc) {
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
     ImGui::GetIO().MouseDrawCursor = g_menu;
+    game::Frame();
     menu::Draw(g_menu);
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
     if (g_eject) {
+        game::Shutdown();
         SetWindowLongPtrW(g_hwnd, GWLP_WNDPROC, (LONG_PTR)g_wndProc);
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplWin32_Shutdown();

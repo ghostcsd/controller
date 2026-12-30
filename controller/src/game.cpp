@@ -1,0 +1,224 @@
+// Fabric 1.21.11 (intermediary names). Game actions run only at the START of Minecraft.tick.
+#include <windows.h>
+#include <jni.h>
+#include <jvmti.h>
+#include <imgui.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "game.h"
+#include "modules.h"
+
+namespace {
+JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jlocation tickStart;
+bool ready, tried, holdingJump; int delay, total;
+std::string error;
+struct Pos { double x, y, z, dist; };
+std::vector<Pos> targets;
+
+jclass Minecraft, Player, Living, Entity, Mob, Animal, Zombie, Monster, Hand, Vec3, World, Manager, Options, Key, Option, Renderer, Camera;
+jmethodID getInstance, attack, swing, cooldown, onGround, alive, getX, getY, getZ, entities, isPressed, setPressed,
+    getFov, getValue, getCamera, iterator, hasNext, next, intValue;
+jfieldID fPlayer, fManager, fTarget, fWorld, fScreen, fOptions, fRenderer, fForward, fJump, fMainHand,
+    fCamPos, fPitch, fYaw, fVx, fVy, fVz;
+
+Module* Find(const char* name) {
+    for (auto& c : g_categories) for (auto& m : c.modules) if (!strcmp(m.name, name)) return &m;
+    return nullptr;
+}
+
+// FindClass cannot see Fabric's class loader, so search the loaded classes.
+bool Connect(JNIEnv* env) {
+    jint count = 0; jclass* loaded = nullptr;
+    if (vm->GetEnv((void**)&ti, JVMTI_VERSION_1_2) != JNI_OK || ti->GetLoadedClasses(&count, &loaded) != 0) {
+        error = "JVMTI unavailable"; return false;
+    }
+    auto cls = [&](const char* sig) -> jclass {
+        jclass found = nullptr;
+        for (jint i = 0; i < count && !found; ++i) {
+            char* s = nullptr;
+            if (ti->GetClassSignature(loaded[i], &s, nullptr) != 0) continue;
+            if (!strcmp(s, sig)) found = (jclass)env->NewGlobalRef(loaded[i]);
+            ti->Deallocate((unsigned char*)s);
+        }
+        if (!found && error.empty()) error = std::string("Missing class ") + sig;
+        return found;
+    };
+#define C(v, n) v = cls("L" n ";"); if (!v) return false;
+#define CHECK(v, n) if (!v) { env->ExceptionClear(); error = std::string("Missing name ") + n; return false; }
+#define M(v, c, n, s) v = env->GetMethodID(c, n, s); CHECK(v, n)
+#define F(v, c, n, s) v = env->GetFieldID(c, n, s); CHECK(v, n)
+    C(Minecraft, "net/minecraft/class_310") C(Player, "net/minecraft/class_1657") C(Living, "net/minecraft/class_1309")
+    C(Entity, "net/minecraft/class_1297") C(Mob, "net/minecraft/class_1308") C(Animal, "net/minecraft/class_1429")
+    C(Zombie, "net/minecraft/class_1642") C(Monster, "net/minecraft/class_1569") C(Hand, "net/minecraft/class_1268")
+    C(Vec3, "net/minecraft/class_243") C(World, "net/minecraft/class_638") C(Manager, "net/minecraft/class_636")
+    C(Options, "net/minecraft/class_315") C(Key, "net/minecraft/class_304") C(Option, "net/minecraft/class_7172")
+    C(Renderer, "net/minecraft/class_757") C(Camera, "net/minecraft/class_4184")
+    ti->Deallocate((unsigned char*)loaded);
+    getInstance = env->GetStaticMethodID(Minecraft, "method_1551", "()Lnet/minecraft/class_310;"); CHECK(getInstance, "method_1551")
+    fMainHand = env->GetStaticFieldID(Hand, "field_5808", "Lnet/minecraft/class_1268;"); CHECK(fMainHand, "field_5808")
+    F(fPlayer, Minecraft, "field_1724", "Lnet/minecraft/class_746;") F(fManager, Minecraft, "field_1761", "Lnet/minecraft/class_636;")
+    F(fTarget, Minecraft, "field_1692", "Lnet/minecraft/class_1297;") F(fWorld, Minecraft, "field_1687", "Lnet/minecraft/class_638;")
+    F(fScreen, Minecraft, "field_1755", "Lnet/minecraft/class_437;") F(fOptions, Minecraft, "field_1690", "Lnet/minecraft/class_315;")
+    F(fRenderer, Minecraft, "field_1773", "Lnet/minecraft/class_757;")
+    F(fForward, Options, "field_1894", "Lnet/minecraft/class_304;") F(fJump, Options, "field_1903", "Lnet/minecraft/class_304;")
+    F(fCamPos, Camera, "field_18712", "Lnet/minecraft/class_243;") F(fPitch, Camera, "field_18717", "F") F(fYaw, Camera, "field_18718", "F")
+    F(fVx, Vec3, "field_1352", "D") F(fVy, Vec3, "field_1351", "D") F(fVz, Vec3, "field_1350", "D")
+    M(attack, Manager, "method_2918", "(Lnet/minecraft/class_1657;Lnet/minecraft/class_1297;)V")
+    M(swing, Living, "method_6104", "(Lnet/minecraft/class_1268;)V") M(cooldown, Player, "method_7261", "(F)F")
+    M(onGround, Entity, "method_24828", "()Z") M(alive, Entity, "method_5805", "()Z")
+    M(getX, Entity, "method_23317", "()D") M(getY, Entity, "method_23318", "()D") M(getZ, Entity, "method_23321", "()D")
+    M(entities, World, "method_18112", "()Ljava/lang/Iterable;")
+    M(isPressed, Key, "method_1434", "()Z") M(setPressed, Key, "method_23481", "(Z)V")
+    M(getFov, Options, "method_41808", "()Lnet/minecraft/class_7172;") M(getValue, Option, "method_41753", "()Ljava/lang/Object;")
+    M(getCamera, Renderer, "method_19418", "()Lnet/minecraft/class_4184;")
+    M(iterator, env->FindClass("java/lang/Iterable"), "iterator", "()Ljava/util/Iterator;")
+    M(hasNext, env->FindClass("java/util/Iterator"), "hasNext", "()Z")
+    M(next, env->FindClass("java/util/Iterator"), "next", "()Ljava/lang/Object;")
+    M(intValue, env->FindClass("java/lang/Integer"), "intValue", "()I")
+    M(tickMethod, Minecraft, "method_1574", "()V")
+    return true;
+}
+
+void Tick(JNIEnv* env) {
+    jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+    jobject player = env->GetObjectField(mc, fPlayer), world = env->GetObjectField(mc, fWorld);
+    targets.clear(); total = 0;
+    if (!player || !world) return;
+    bool screen = env->GetObjectField(mc, fScreen) != nullptr;
+    jobject options = env->GetObjectField(mc, fOptions);
+
+    // Bunny hop: press the normal jump key while walking forward on the ground.
+    jobject jump = env->GetObjectField(options, fJump);
+    bool hop = Find("Bunny Hop")->enabled && !screen
+        && env->CallBooleanMethod(env->GetObjectField(options, fForward), isPressed);
+    if (hop) { env->CallVoidMethod(jump, setPressed, (jboolean)env->CallBooleanMethod(player, onGround)); holdingJump = true; }
+    else if (holdingJump) { env->CallVoidMethod(jump, setPressed, JNI_FALSE); holdingJump = false; }
+
+    Module* trigger = Find("Trigger Bot");
+    if (delay > 0) --delay;
+    jobject target = env->GetObjectField(mc, fTarget);
+    if (trigger->enabled && !screen && target && delay == 0 && env->IsInstanceOf(target, Living)
+        && env->CallBooleanMethod(target, alive) && env->CallFloatMethod(player, cooldown, 0.0f) >= 1.0f) {
+        unsigned mask = trigger->settings[1].mask;
+        bool wanted = env->IsInstanceOf(target, Player) ? (mask & 1)
+            : env->IsInstanceOf(target, Animal) ? (mask & 4) : env->IsInstanceOf(target, Mob) && (mask & 2);
+        if (wanted) {
+            env->CallVoidMethod(env->GetObjectField(mc, fManager), attack, player, target);
+            env->CallVoidMethod(player, swing, env->GetStaticObjectField(Hand, fMainHand));
+            delay = int(trigger->settings[0].value + 0.5f) + 1;
+        }
+    }
+
+    Module* esp = Find("ESP");
+    if (!esp->enabled) return;
+    int mode = int(esp->settings[0].value);
+    jclass filter = mode == 0 ? Zombie : mode == 1 ? Monster : Living;
+    double px = env->CallDoubleMethod(player, getX), py = env->CallDoubleMethod(player, getY), pz = env->CallDoubleMethod(player, getZ);
+    jobject it = env->CallObjectMethod(env->CallObjectMethod(world, entities), iterator);
+    while (env->CallBooleanMethod(it, hasNext)) {
+        jobject e = env->CallObjectMethod(it, next);
+        if (env->IsInstanceOf(e, filter) && !env->IsSameObject(e, player)) {
+            Pos p{env->CallDoubleMethod(e, getX), env->CallDoubleMethod(e, getY), env->CallDoubleMethod(e, getZ), 0};
+            p.dist = std::sqrt((p.x - px) * (p.x - px) + (p.y - py) * (p.y - py) + (p.z - pz) * (p.z - pz));
+            targets.push_back(p);
+        }
+        env->DeleteLocalRef(e);
+    }
+    total = int(targets.size());
+    if (targets.size() > 300) { // Only draw the nearest, or the game would crawl.
+        std::nth_element(targets.begin(), targets.begin() + 300, targets.end(), [](const Pos& a, const Pos& b) { return a.dist < b.dist; });
+        targets.resize(300);
+    }
+}
+
+void JNICALL OnBreakpoint(jvmtiEnv*, JNIEnv* env, jthread, jmethodID method, jlocation) {
+    if (method != tickMethod || env->PushLocalFrame(64) != 0) return;
+    Tick(env);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
+
+void DrawEsp(JNIEnv* env) {
+    if (!Find("ESP")->enabled || env->PushLocalFrame(32) != 0) return;
+    jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+    if (env->GetObjectField(mc, fPlayer)) {
+        jobject cam = env->CallObjectMethod(env->GetObjectField(mc, fRenderer), getCamera);
+        jobject pos = env->GetObjectField(cam, fCamPos);
+        jobject fovOption = env->CallObjectMethod(env->GetObjectField(mc, fOptions), getFov);
+        float fov = float(env->CallIntMethod(env->CallObjectMethod(fovOption, getValue), intValue));
+        double cx = env->GetDoubleField(pos, fVx), cy = env->GetDoubleField(pos, fVy), cz = env->GetDoubleField(pos, fVz);
+        const double rad = 0.01745329251;
+        double yaw = env->GetFloatField(cam, fYaw) * rad, pit = env->GetFloatField(cam, fPitch) * rad;
+        double sy = std::sin(yaw), cyw = std::cos(yaw), sp = std::sin(pit), cp = std::cos(pit);
+        ImVec2 size = ImGui::GetIO().DisplaySize;
+        double focal = size.y / 2 / std::tan(fov * rad / 2);
+        auto project = [&](double x, double y, double z, ImVec2& out) {
+            double dx = x - cx, dy = y - cy, dz = z - cz;
+            double depth = -dx * sy * cp - dy * sp + dz * cyw * cp;
+            if (depth < 0.1) return false;
+            double right = -dx * cyw - dz * sy;
+            double up = -dx * sy * sp + dy * cp + dz * cyw * sp;
+            out = {float(size.x / 2 + right * focal / depth), float(size.y / 2 - up * focal / depth)};
+            return true;
+        };
+        ImDrawList* d = ImGui::GetBackgroundDrawList();
+        for (auto& t : targets) {
+            ImVec2 feet, head;
+            if (!project(t.x, t.y, t.z, feet) || !project(t.x, t.y + 1.95, t.z, head)) continue;
+            float h = feet.y - head.y, w = h * 0.25f;
+            d->AddRect({head.x - w, head.y}, {head.x + w, feet.y}, IM_COL32(196, 112, 255, 255), 2, 0, 1.5f);
+            char text[16]; std::snprintf(text, sizeof text, "%.0fm", t.dist);
+            d->AddText({head.x - w, head.y - 18}, IM_COL32_WHITE, text);
+        }
+        char text[64]; std::snprintf(text, sizeof text, "ESP: %d loaded", total);
+        d->AddText({10, 10}, IM_COL32_WHITE, text);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
+} // namespace
+
+void game::Frame() {
+    JNIEnv* env = nullptr;
+    if (!vm) {
+        auto created = (jint(JNICALL*)(JavaVM**, jsize, jsize*))GetProcAddress(GetModuleHandleW(L"jvm.dll"), "JNI_GetCreatedJavaVMs");
+        jsize n = 0;
+        if (!created || created(&vm, 1, &n) != JNI_OK || n == 0) { vm = nullptr; return; }
+    }
+    if (vm->GetEnv((void**)&env, JNI_VERSION_1_8) != JNI_OK) return;
+    if (!tried) {
+        tried = true;
+        if (env->PushLocalFrame(64) == 0) { ready = Connect(env); env->PopLocalFrame(nullptr); }
+        if (ready) {
+            jvmtiCapabilities caps{}; caps.can_generate_breakpoint_events = 1;
+            jvmtiEventCallbacks cb{}; cb.Breakpoint = OnBreakpoint;
+            jlocation end;
+            ready = ti->AddCapabilities(&caps) == 0 && ti->SetEventCallbacks(&cb, sizeof cb) == 0
+                && ti->GetMethodLocation(tickMethod, &tickStart, &end) == 0
+                && ti->SetBreakpoint(tickMethod, tickStart) == 0
+                && ti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_BREAKPOINT, nullptr) == 0;
+            if (!ready) error = "Could not hook the game tick";
+        }
+    }
+    if (ready) DrawEsp(env);
+    else ImGui::GetForegroundDrawList()->AddText({10, 30}, IM_COL32(255, 90, 90, 255), error.c_str());
+}
+
+void game::Shutdown() {
+    JNIEnv* env = nullptr;
+    if (!ti || !vm || vm->GetEnv((void**)&env, JNI_VERSION_1_8) != JNI_OK) return;
+    if (ready) {
+        ti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_BREAKPOINT, nullptr);
+        ti->ClearBreakpoint(tickMethod, tickStart);
+        if (holdingJump) {
+            jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+            env->CallVoidMethod(env->GetObjectField(env->GetObjectField(mc, fOptions), fJump), setPressed, JNI_FALSE);
+        }
+        ready = false;
+    }
+    ti->DisposeEnvironment();
+}

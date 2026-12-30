@@ -17,7 +17,8 @@ namespace {
 JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
 bool ready, tried, holdingJump; int delay, total;
 std::string error;
-struct Pos { double x, y, z, dist; };
+struct Pos { double x, y, z, dist; float yaw; int kind; }; // kind: 0 box, 1 zombie, 2 player
+int savedFov; jfieldID fOptionValue; jmethodID setValue, valueOf; jclass Integer;
 std::vector<Pos> targets;
 
 jclass Minecraft, Player, Living, Entity, Mob, Animal, Zombie, Monster, Hand, Vec3, World, Manager, Options, Key, Option, Renderer, Camera;
@@ -82,8 +83,21 @@ bool Connect(JNIEnv* env) {
     M(hasNext, env->FindClass("java/util/Iterator"), "hasNext", "()Z")
     M(next, env->FindClass("java/util/Iterator"), "next", "()Ljava/lang/Object;")
     M(intValue, env->FindClass("java/lang/Integer"), "intValue", "()I")
+    Integer = (jclass)env->NewGlobalRef(env->FindClass("java/lang/Integer"));
+    valueOf = env->GetStaticMethodID(Integer, "valueOf", "(I)Ljava/lang/Integer;");
+    M(setValue, Option, "method_41748", "(Ljava/lang/Object;)V")
+    fOptionValue = env->GetFieldID(Option, "field_37868", "Ljava/lang/Object;"); // optional: allows FOV above 110
+    if (!fOptionValue) env->ExceptionClear();
     M(tickMethod, Minecraft, "method_1574", "()V")
     return true;
+}
+
+// Writes the field directly to get past the 30-110 limit.
+void SetFov(JNIEnv* env, jobject options, int fov) {
+    jobject option = env->CallObjectMethod(options, getFov);
+    jobject boxed = env->CallStaticObjectMethod(Integer, valueOf, fov);
+    if (fOptionValue) env->SetObjectField(option, fOptionValue, boxed);
+    else env->CallVoidMethod(option, setValue, boxed);
 }
 
 void Tick(JNIEnv* env) {
@@ -93,6 +107,12 @@ void Tick(JNIEnv* env) {
     if (!player || !world) return;
     bool screen = env->GetObjectField(mc, fScreen) != nullptr;
     jobject options = env->GetObjectField(mc, fOptions);
+
+    Module* custom = Find("Custom FOV");
+    if (custom->enabled) {
+        if (!savedFov) savedFov = env->CallIntMethod(env->CallObjectMethod(env->CallObjectMethod(options, getFov), getValue), intValue);
+        SetFov(env, options, int(custom->settings[0].value));
+    } else if (savedFov) { SetFov(env, options, savedFov); savedFov = 0; }
 
     // Bunny hop: hold Space while walking forward.
     jobject jump = env->GetObjectField(options, fJump), sprint = env->GetObjectField(options, fSprint);
@@ -142,6 +162,8 @@ void Tick(JNIEnv* env) {
         jobject e = env->CallObjectMethod(it, next);
         if (env->IsInstanceOf(e, filter) && !env->IsSameObject(e, player)) {
             Pos p{env->CallDoubleMethod(e, getX), env->CallDoubleMethod(e, getY), env->CallDoubleMethod(e, getZ), 0};
+            p.yaw = env->CallFloatMethod(e, entityYaw);
+            p.kind = env->IsInstanceOf(e, Zombie) ? 1 : env->IsInstanceOf(e, Player) ? 2 : 0;
             p.dist = std::sqrt((p.x - px) * (p.x - px) + (p.y - py) * (p.y - py) + (p.z - pz) * (p.z - pz));
             targets.push_back(p);
         }
@@ -231,8 +253,31 @@ void DrawEsp(JNIEnv* env) {
         for (auto& t : targets) {
             ImVec2 feet, head;
             if (!project(t.x, t.y, t.z, feet) || !project(t.x, t.y + 1.95, t.z, head)) continue;
-            float h = feet.y - head.y, w = h * 0.25f;
-            d->AddRect({head.x - w, head.y}, {head.x + w, feet.y}, IM_COL32(196, 112, 255, 255), 2, 0, 1.5f);
+            const ImU32 color = IM_COL32(196, 112, 255, 255);
+            if (t.kind == 0) {
+                float w = (feet.y - head.y) * 0.25f;
+                d->AddRect({head.x - w, head.y}, {head.x + w, feet.y}, color, 2, 0, 1.5f);
+            } else {
+                double a = t.yaw * rad, fx = -std::sin(a), fz = std::cos(a), rx = -std::cos(a), rz = -std::sin(a);
+                // Bone from (right, height, forward) to (right, height, forward).
+                auto bone = [&](double r1, double h1, double f1, double r2, double h2, double f2) {
+                    ImVec2 p, q;
+                    if (project(t.x + rx * r1 + fx * f1, t.y + h1, t.z + rz * r1 + fz * f1, p)
+                        && project(t.x + rx * r2 + fx * f2, t.y + h2, t.z + rz * r2 + fz * f2, q))
+                        d->AddLine(p, q, color, 1.5f);
+                };
+                bone(0, 1.5, 0, 0, 0.75, 0);                 // spine
+                bone(-0.35, 1.4, 0, 0.35, 1.4, 0);           // shoulders
+                bone(-0.13, 0.75, 0, 0.13, 0.75, 0);         // hips
+                for (double side : {-1.0, 1.0}) {
+                    bone(0.13 * side, 0.75, 0, 0.15 * side, 0, 0);
+                    if (t.kind == 1) bone(0.35 * side, 1.4, 0, 0.35 * side, 1.35, 0.65); // zombie arms reach out
+                    else bone(0.35 * side, 1.4, 0, 0.4 * side, 0.75, 0);
+                }
+                ImVec2 skull, neck;
+                if (project(t.x, t.y + 1.72, t.z, skull) && project(t.x, t.y + 1.5, t.z, neck))
+                    d->AddCircle(skull, std::fabs(neck.y - skull.y), color, 0, 1.5f);
+            }
             char text[16]; std::snprintf(text, sizeof text, "%.0fm", t.dist);
             d->AddText({head.x - w, head.y - 18}, IM_COL32_WHITE, text);
         }
@@ -276,6 +321,11 @@ void game::Shutdown() {
         env->UnregisterNatives(Hook);
     }
     if (ready) {
+        if (savedFov && env->PushLocalFrame(16) == 0) {
+            jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+            SetFov(env, env->GetObjectField(mc, fOptions), savedFov);
+            env->PopLocalFrame(nullptr);
+        }
         if (holdingJump) {
             jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
             env->CallVoidMethod(env->GetObjectField(env->GetObjectField(mc, fOptions), fJump), setPressed, JNI_FALSE);

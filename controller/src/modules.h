@@ -27,6 +27,7 @@ inline std::vector<Category> g_categories = {
     {"Kill Aura", {
         {Kind::Slider, "Range", 4.0f, 1.0f, 4.0f},
         {Kind::Bool, "Attack Behind", 1},
+{Kind::Slider, "Extra Reach", 1.0f, 1.0f, 6.0f},
         {Kind::Multi, "Targets", 0, 0, 1,
          {"Players", "Mobs", "Animals"}, 2}
     }}, 

@@ -279,7 +279,11 @@ void DrawEsp(JNIEnv* env) {
                     d->AddCircle(skull, std::fabs(neck.y - skull.y), color, 0, 1.5f);
             }
             char text[16]; std::snprintf(text, sizeof text, "%.0fm", t.dist);
-            d->AddText({head.x - w, head.y - 18}, IM_COL32_WHITE, text);
+           d->AddText(
+    ImVec2(head.x - ImGui::CalcTextSize(text).x * 0.5f, head.y - 18.0f),
+    IM_COL32_WHITE,
+    text
+);
         }
         char text[64]; std::snprintf(text, sizeof text, "ESP: %d loaded", total);
         d->AddText({10, 10}, IM_COL32_WHITE, text);

@@ -22,8 +22,8 @@ std::vector<Pos> targets;
 
 jclass Minecraft, Player, Living, Entity, Mob, Animal, Zombie, Monster, Hand, Vec3, World, Manager, Options, Key, Option, Renderer, Camera;
 jmethodID getInstance, attack, swing, cooldown, onGround, alive, getX, getY, getZ, entities, isPressed, setPressed,
-    getFov, getValue, getCamera, iterator, hasNext, next, intValue;
-jfieldID fPlayer, fManager, fTarget, fWorld, fScreen, fOptions, fRenderer, fForward, fJump, fMainHand,
+    getVelocity, setVelocity, inWater, entityYaw, getFov, getValue, getCamera, iterator, hasNext, next, intValue;
+jfieldID fPlayer, fManager, fTarget, fWorld, fScreen, fOptions, fRenderer, fForward, fJump, fSprint, fMainHand,
     fCamPos, fPitch, fYaw, fVx, fVy, fVz;
 
 Module* Find(const char* name) {
@@ -65,7 +65,7 @@ bool Connect(JNIEnv* env) {
     F(fTarget, Minecraft, "field_1692", "Lnet/minecraft/class_1297;") F(fWorld, Minecraft, "field_1687", "Lnet/minecraft/class_638;")
     F(fScreen, Minecraft, "field_1755", "Lnet/minecraft/class_437;") F(fOptions, Minecraft, "field_1690", "Lnet/minecraft/class_315;")
     F(fRenderer, Minecraft, "field_1773", "Lnet/minecraft/class_757;")
-    F(fForward, Options, "field_1894", "Lnet/minecraft/class_304;") F(fJump, Options, "field_1903", "Lnet/minecraft/class_304;")
+    F(fForward, Options, "field_1894", "Lnet/minecraft/class_304;") F(fJump, Options, "field_1903", "Lnet/minecraft/class_304;") F(fSprint, Options, "field_1867", "Lnet/minecraft/class_304;")
     F(fCamPos, Camera, "field_18712", "Lnet/minecraft/class_243;") F(fPitch, Camera, "field_18717", "F") F(fYaw, Camera, "field_18718", "F")
     F(fVx, Vec3, "field_1352", "D") F(fVy, Vec3, "field_1351", "D") F(fVz, Vec3, "field_1350", "D")
     M(attack, Manager, "method_2918", "(Lnet/minecraft/class_1657;Lnet/minecraft/class_1297;)V")
@@ -74,6 +74,8 @@ bool Connect(JNIEnv* env) {
     M(getX, Entity, "method_23317", "()D") M(getY, Entity, "method_23318", "()D") M(getZ, Entity, "method_23321", "()D")
     M(entities, World, "method_18112", "()Ljava/lang/Iterable;")
     M(isPressed, Key, "method_1434", "()Z") M(setPressed, Key, "method_23481", "(Z)V")
+    M(getVelocity, Entity, "method_18798", "()Lnet/minecraft/class_243;") M(setVelocity, Entity, "method_18800", "(DDD)V")
+    M(inWater, Entity, "method_5799", "()Z") M(entityYaw, Entity, "method_36454", "()F")
     M(getFov, Options, "method_41808", "()Lnet/minecraft/class_7172;") M(getValue, Option, "method_41753", "()Ljava/lang/Object;")
     M(getCamera, Renderer, "method_19418", "()Lnet/minecraft/class_4184;")
     M(iterator, env->FindClass("java/lang/Iterable"), "iterator", "()Ljava/util/Iterator;")
@@ -92,12 +94,28 @@ void Tick(JNIEnv* env) {
     bool screen = env->GetObjectField(mc, fScreen) != nullptr;
     jobject options = env->GetObjectField(mc, fOptions);
 
-    // Bunny hop: press the normal jump key while walking forward on the ground.
-    jobject jump = env->GetObjectField(options, fJump);
-    bool hop = Find("Bunny Hop")->enabled && !screen
-        && env->CallBooleanMethod(env->GetObjectField(options, fForward), isPressed);
-    if (hop) { env->CallVoidMethod(jump, setPressed, (jboolean)env->CallBooleanMethod(player, onGround)); holdingJump = true; }
-    else if (holdingJump) { env->CallVoidMethod(jump, setPressed, JNI_FALSE); holdingJump = false; }
+    // Bunny hop: hold Space while walking forward.
+    jobject jump = env->GetObjectField(options, fJump), sprint = env->GetObjectField(options, fSprint);
+    Module* bhop = Find("Bunny Hop");
+    bool hop = bhop->enabled && !screen && (GetAsyncKeyState(VK_SPACE) & 0x8000)
+        && env->CallBooleanMethod(env->GetObjectField(options, fForward), isPressed)
+        && !env->CallBooleanMethod(player, inWater);
+    if (hop) {
+        bool ground = env->CallBooleanMethod(player, onGround);
+        env->CallVoidMethod(sprint, setPressed, JNI_TRUE);
+        env->CallVoidMethod(jump, setPressed, (jboolean)ground); // releasing skips the jump delay
+        if (!ground && bhop->settings[0].value > 0) {
+            double speed = bhop->settings[1].value / 20.0; // blocks per tick
+            double yaw = env->CallFloatMethod(player, entityYaw) * 0.01745329251;
+            jobject v = env->CallObjectMethod(player, getVelocity);
+            env->CallVoidMethod(player, setVelocity, -std::sin(yaw) * speed, env->GetDoubleField(v, fVy), std::cos(yaw) * speed);
+        }
+        holdingJump = true;
+    } else if (holdingJump) {
+        env->CallVoidMethod(jump, setPressed, (jboolean)((GetAsyncKeyState(VK_SPACE) & 0x8000) != 0));
+        env->CallVoidMethod(sprint, setPressed, JNI_FALSE);
+        holdingJump = false;
+    }
 
     Module* trigger = Find("Trigger Bot");
     if (delay > 0) --delay;

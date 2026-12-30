@@ -29,6 +29,13 @@ inline std::vector<Category> g_categories = {
         {Kind::Bool, "Attack Behind", 1},
         {Kind::Multi, "Targets", 0, 0, 1,
          {"Players", "Mobs", "Animals"}, 2}
+    }}, 
+ {"Aim Assist", {
+        {Kind::Bool, "Hold Right Click", 1},
+        {Kind::Slider, "Range", 4.0f, 1.0f, 4.0f},
+        {Kind::Slider, "Smoothness", 5.0f, 1.0f, 10.0f},
+        {Kind::Multi, "Targets", 0, 0, 1,
+         {"Players", "Mobs", "Animals"}, 2}
     }}
 }},
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},

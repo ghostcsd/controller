@@ -152,6 +152,7 @@ void Tick(JNIEnv* env) {
         }
     }
 
+    
     Module* esp = Find("ESP");
     if (!esp->enabled) return;
     int mode = int(esp->settings[0].value);

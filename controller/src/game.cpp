@@ -107,7 +107,7 @@ void Tick(JNIEnv* env) {
     if (!player || !world) return;
     bool screen = env->GetObjectField(mc, fScreen) != nullptr;
     jobject options = env->GetObjectField(mc, fOptions);
-
+jobject options = env->GetObjectField(mc, fOptions);
     Module* custom = Find("Custom FOV");
     if (custom->enabled) {
         if (!savedFov) savedFov = env->CallIntMethod(env->CallObjectMethod(env->CallObjectMethod(options, getFov), getValue), intValue);

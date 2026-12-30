@@ -56,7 +56,7 @@ inline std::vector<Category> g_categories = {
 }},
 {"Player", {}},
 {"Misc", {
-    {"Aurora Sky", {{Kind::Slider, "Brightness", 0.7f, 0, 1}}},
+    {"Aurora Sky", {{Kind::Slider, "Brightness", 0.7f, 0, 1}, {Kind::Bool, "Always night", 1}}},
     {"Realistic Rain", {{Kind::Slider, "Intensity", 0.6f, 0, 1}}},
     {"Spotify Lyrics"},
 {"ESP", {

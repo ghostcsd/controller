@@ -65,6 +65,18 @@ void main() {
     c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + 0.25 * amount.x);
     c *= 1.0 - amount.z * smoothstep(0.35, 0.8, length(uv - 0.5));
     vec3 d = ray();
+    vec3 original = textureLod(screen, uv, 0.0).rgb;
+    float skyArea = skyMask(original, px);
+    if (sky.z > 0.0) { // turn day into night
+        float white = smoothstep(0.6, 0.75, min(original.r, min(original.g, original.b))); // clouds
+        skyArea = max(skyArea, white * smoothstep(0.08, 0.2, d.y));
+        skyArea *= smoothstep(-0.02, 0.05, d.y);
+        vec3 night = mix(vec3(0.03, 0.06, 0.12), vec3(0.004, 0.008, 0.03), clamp(d.y * 1.5, 0.0, 1.0));
+        vec3 cell = floor(d * 220.0);
+        float star = step(0.9965, hash(cell.xy + cell.z * 37.0));
+        night += star * (0.5 + 0.5 * sin(view.w * 2.0 + cell.x)) * smoothstep(0.05, 0.3, d.y);
+        c = mix(c * vec3(0.3, 0.36, 0.55), night, skyArea);
+    }
     if (sky.x > 0.0 && d.y > 0.06) {
         vec2 p = d.xz / (d.y + 0.25);
         vec3 light = vec3(0);
@@ -74,7 +86,7 @@ void main() {
             float rays = 0.55 + 0.45 * noise(vec2(p.x * 14.0 + view.w * 0.5, i * 9));
             light += mix(vec3(0.1, 1.0, 0.55), vec3(0.6, 0.2, 1.0), float(i) * 0.5) * band * rays;
         }
-        c += light * 0.55 * sky.x * smoothstep(0.06, 0.3, d.y) * skyMask(textureLod(screen, uv, 0.0).rgb, px);
+        c += light * 0.55 * sky.x * smoothstep(0.06, 0.3, d.y) * skyArea;
     }
     if (sky.y > 0.0) {
         float around = atan(d.x, d.z), drops = 0.0;
@@ -144,6 +156,7 @@ void shader::Apply(const ImDrawList*, const ImDrawCmd*) {
     else uniform4f(amountAt, 0, 0, 0, 0);
     uniform4f(viewAt, camera.yaw * 0.0174533f, camera.pitch * 0.0174533f,
               std::tan(camera.fov * 0.0087266f), float(ImGui::GetTime()));
-    uniform4f(skyAt, aurora ? aurora->settings[0].value : 0, rain ? rain->settings[0].value : 0, 0, 0);
+    uniform4f(skyAt, aurora ? aurora->settings[0].value : 0, rain ? rain->settings[0].value : 0,
+              aurora ? aurora->settings[1].value : 0, 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

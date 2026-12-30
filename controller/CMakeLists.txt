@@ -7,7 +7,7 @@ include(FetchContent)
 FetchContent_Declare(minhook GIT_REPOSITORY https://github.com/TsudaKageyu/minhook GIT_TAG v1.3.4)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui GIT_TAG v1.91.9b)
 FetchContent_MakeAvailable(minhook imgui)
-add_library(controller SHARED src/main.cpp src/menu.cpp src/game.cpp
+add_library(controller SHARED src/main.cpp src/menu.cpp src/game.cpp src/lyrics.cpp
   ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
   ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
   ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
@@ -15,7 +15,7 @@ add_library(controller SHARED src/main.cpp src/menu.cpp src/game.cpp
 target_include_directories(controller PRIVATE ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_include_directories(controller PRIVATE "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
 target_compile_definitions(controller PRIVATE IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)
-target_link_libraries(controller PRIVATE minhook opengl32)
+target_link_libraries(controller PRIVATE minhook opengl32 windowsapp)
 set_target_properties(controller PROPERTIES OUTPUT_NAME controller_core)
 # The DLL is packed inside Controller.exe as a resource.
 file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/payload_$<CONFIG>.rc

@@ -1,0 +1,77 @@
+#pragma once
+#include <vector>
+
+enum class Kind { Slider, Mode, Multi, Bool };
+struct Setting {
+    Kind kind; const char* name;
+    float value = 0, min = 0, max = 1;        // Mode: value = index. Bool: 0 or 1.
+    std::vector<const char*> options = {};
+    unsigned mask = 0;                         // Multi: one bit per option.
+    float anim = 0;
+};
+struct Module {
+    const char* name; std::vector<Setting> settings = {};
+    bool enabled = false, expanded = false;
+    float onAnim = 0, openAnim = 0, hoverAnim = 0, height = 0;
+};
+struct Category { const char* name; std::vector<Module> modules; };
+
+inline std::vector<Category> g_categories = {
+   {"Combat", {
+    {"Trigger Bot", {
+        {Kind::Slider, "Delay ticks", 1, 0, 10},
+        {Kind::Multi, "Targets", 0, 0, 1,
+         {"Players", "Mobs", "Animals"}, 2}
+    }},
+
+{"Kill Aura", {
+    {Kind::Slider, "Range", 4.0f, 1.0f, 6.0f},
+    {Kind::Bool, "Attack Behind", 1},
+    {Kind::Multi, "Targets", 0, 0, 1,
+     {"Players", "Mobs", "Animals"}, 2}
+}},
+ {"Aim Assist", {
+        {Kind::Bool, "Hold Right Click", 1},
+        {Kind::Slider, "Range", 4.0f, 1.0f, 4.0f},
+        {Kind::Slider, "Smoothness", 5.0f, 1.0f, 10.0f},
+        // Keep Targets fourth: the code reads settings by position.
+
+        {Kind::Multi, "Targets", 0, 0, 1,
+         {"Players", "Mobs", "Animals"}, 2},
+        {Kind::Slider, "Max angle", 60, 10, 180}
+    }}
+}},
+    {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
+                              {Kind::Slider, "Blocks per sec", 8, 6, 100}}} }},
+   {"Render", {
+    {"HUD", {{Kind::Bool, "Coordinates", 1}}},
+    {"Hole Detector", {
+        {Kind::Bool, "Purple Highlights", 1},
+        {Kind::Bool, "Detect 1x2 Tunnels", 1},
+        {Kind::Bool, "Detect Staircases", 1},
+        {Kind::Slider, "Scan Range", 32.0f, 8.0f, 64.0f}
+    }}
+}},
+{"Player", {}},
+{"Misc", {
+    {"Spotify Lyrics"},
+{"ESP", {
+    {Kind::Mode, "Show", 0, 0, 2,
+     {"Zombies", "Monsters", "All"}},
+    {Kind::Bool, "Skeleton ESP", 1},
+    {Kind::Bool, "Tracers", 1},
+    {Kind::Slider, "Tracer Thickness", 1.5f, 1.0f, 5.0f}
+}},
+    {"Custom FOV", {
+        {Kind::Slider, "FOV", 90, 30, 150}
+    }},
+
+    {"Balisong", {
+        {Kind::Bool, "Flipping Animation", 1},
+        {Kind::Mode, "Netherite", 0, 0, 1,
+         {"Gold", "Default"}},
+        {Kind::Mode, "Iron", 0, 0, 1,
+         {"Ruby", "Default"}}
+    }}
+}},
+};

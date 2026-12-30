@@ -12,6 +12,8 @@
 #include "game.h"
 #include "modules.h"
 #include "patch.h"
+#include "shader.h"
+#include "lyrics.h"
 
 namespace {
 JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
@@ -301,6 +303,21 @@ bool Install(JNIEnv* env) {
     return true;
 }
 
+// Where the camera looks, for the sky and rain effects.
+void UpdateCamera(JNIEnv* env) {
+    shader::camera.inWorld = false;
+    if (env->PushLocalFrame(16) != 0) return;
+    jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+    if (env->GetObjectField(mc, fPlayer) && !env->GetObjectField(mc, fScreen)) {
+        jobject cam = env->CallObjectMethod(env->GetObjectField(mc, fRenderer), getCamera);
+        jobject option = env->CallObjectMethod(env->GetObjectField(mc, fOptions), getFov);
+        shader::camera = {env->GetFloatField(cam, fYaw), env->GetFloatField(cam, fPitch),
+            float(env->CallIntMethod(env->CallObjectMethod(option, getValue), intValue)), true};
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
+
 void DrawEsp(JNIEnv* env) {
     if (!Find("ESP")->enabled || env->PushLocalFrame(32) != 0) return;
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
@@ -366,6 +383,42 @@ void DrawEsp(JNIEnv* env) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->PopLocalFrame(nullptr);
 }
+
+// Active modules slide in from the right; coordinates and FPS sit bottom right.
+void DrawHud(JNIEnv* env) {
+    Module* hud = Find("HUD");
+    if (!hud || !hud->enabled || env->PushLocalFrame(16) != 0) return;
+    static std::vector<float> anim;
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    ImVec2 screen = ImGui::GetIO().DisplaySize;
+    float dt = ImGui::GetIO().DeltaTime, time = float(ImGui::GetTime()), y = 8;
+    size_t i = 0;
+    for (auto& c : g_categories) for (auto& m : c.modules) {
+        if (i >= anim.size()) anim.push_back(0);
+        float& a = anim[i++];
+        a += ((m.enabled ? 1.f : 0.f) - a) * (std::min)(1.f, dt * 12);
+        if (a < 0.02f || &m == hud) continue;
+        ImVec2 size = ImGui::CalcTextSize(m.name);
+        float x = screen.x - (size.x + 14) * a;
+        float wave = 0.5f + 0.5f * std::sin(time * 2 + y * 0.03f); // violet to pink
+        ImU32 color = IM_COL32(int(140 + 115 * wave), 110, 255 - int(70 * wave), int(255 * a));
+        d->AddRectFilled({x - 8, y}, {screen.x, y + size.y + 4}, IM_COL32(0, 0, 0, int(170 * a)), 4);
+        d->AddRectFilled({screen.x - 3, y}, {screen.x, y + size.y + 4}, color);
+        d->AddText({x, y + 2}, color, m.name);
+        y += (size.y + 4) * a;
+    }
+    jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+    jobject player = env->GetObjectField(mc, fPlayer);
+    if (player && hud->settings[0].value > 0) {
+        char text[96];
+        std::snprintf(text, sizeof text, "XYZ %.0f %.0f %.0f   %.0f FPS", env->CallDoubleMethod(player, getX),
+            env->CallDoubleMethod(player, getY), env->CallDoubleMethod(player, getZ), ImGui::GetIO().Framerate);
+        ImVec2 size = ImGui::CalcTextSize(text);
+        d->AddText({screen.x - size.x - 10, screen.y - size.y - 8}, IM_COL32(235, 225, 255, 255), text);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
 } // namespace
 
 void game::Frame() {
@@ -386,11 +439,13 @@ void game::Frame() {
             if (env->PushLocalFrame(64) == 0) { ready = Install(env); env->PopLocalFrame(nullptr); }
         }
     }
-    if (ready) DrawEsp(env);
+    lyrics::Draw(Find("Spotify Lyrics")->enabled);
+    if (ready) { UpdateCamera(env); DrawEsp(env); DrawHud(env); }
     else ImGui::GetForegroundDrawList()->AddText({10, 30}, IM_COL32(255, 90, 90, 255), error.c_str());
 }
 
 void game::Shutdown() {
+    lyrics::Stop();
     JNIEnv* env = nullptr;
     if (!ti || !vm || vm->GetEnv((void**)&env, JNI_VERSION_1_8) != JNI_OK) return;
     if (hooking) { // Retransforming without the patch restores the original tick.

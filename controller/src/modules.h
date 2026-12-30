@@ -24,6 +24,21 @@ inline std::vector<Category> g_categories = {
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
                               {Kind::Slider, "Blocks per sec", 8, 6, 12}}} }},
     {"Render", {}}, {"Player", {}},
-    {"Misc", { {"ESP", {{Kind::Mode, "Show", 0, 0, 1, {"Zombies", "Monsters", "All"}}}},
-               {"Custom FOV", {{Kind::Slider, "FOV", 90, 30, 150}}} }},
-};
+{"Misc", {
+    {"ESP", {
+        {Kind::Mode, "Show", 0, 0, 1,
+         {"Zombies", "Monsters", "All"}}
+    }},
+
+    {"Custom FOV", {
+        {Kind::Slider, "FOV", 90, 30, 150}
+    }},
+
+    {"Balisong", {
+        {Kind::Bool, "Flipping Animation", 1},
+        {Kind::Mode, "Netherite", 0, 0, 1,
+         {"Gold", "Default"}},
+        {Kind::Mode, "Iron", 0, 0, 1,
+         {"Ruby", "Default"}}
+    }}
+}},

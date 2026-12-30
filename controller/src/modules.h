@@ -17,10 +17,20 @@ struct Module {
 struct Category { const char* name; std::vector<Module> modules; };
 
 inline std::vector<Category> g_categories = {
-    {"Combat", {
-        {"Trigger Bot", {{Kind::Slider, "Delay ticks", 1, 0, 10},
-                         {Kind::Multi, "Targets", 0, 0, 1, {"Players", "Mobs", "Animals"}, 2}}},
+   {"Combat", {
+    {"Trigger Bot", {
+        {Kind::Slider, "Delay ticks", 1, 0, 10},
+        {Kind::Multi, "Targets", 0, 0, 1,
+         {"Players", "Mobs", "Animals"}, 2}
     }},
+
+    {"Kill Aura", {
+        {Kind::Slider, "Range", 4.0f, 1.0f, 4.0f},
+        {Kind::Bool, "Attack Behind", 1},
+        {Kind::Multi, "Targets", 0, 0, 1,
+         {"Players", "Mobs", "Animals"}, 2}
+    }}
+}},
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
                               {Kind::Slider, "Blocks per sec", 8, 6, 12}}} }},
     {"Render", {}}, {"Player", {}},

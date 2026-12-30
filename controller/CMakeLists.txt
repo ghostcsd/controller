@@ -7,7 +7,7 @@ include(FetchContent)
 FetchContent_Declare(minhook GIT_REPOSITORY https://github.com/TsudaKageyu/minhook GIT_TAG v1.3.4)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui GIT_TAG v1.91.9b)
 FetchContent_MakeAvailable(minhook imgui)
-add_library(controller SHARED src/main.cpp src/menu.cpp src/game.cpp src/lyrics.cpp
+add_library(controller SHARED src/main.cpp src/menu.cpp src/game.cpp src/shader.cpp
   ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
   ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
   ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp

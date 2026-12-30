@@ -7,6 +7,7 @@
 #include <atomic>
 #include "menu.h"
 #include "game.h"
+#include "shader.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -76,6 +77,9 @@ void Render(HDC dc) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+    // Queued first, so ESP, lyrics and the menu are drawn on top of the filtered picture.
+    ImGui::GetBackgroundDrawList()->AddCallback(shader::Apply, nullptr);
+    ImGui::GetBackgroundDrawList()->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     ImGui::GetIO().MouseDrawCursor = g_menu;
     game::Frame();
     menu::Draw(g_menu);

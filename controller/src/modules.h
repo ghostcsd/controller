@@ -44,6 +44,9 @@ inline std::vector<Category> g_categories = {
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
                               {Kind::Slider, "Blocks per sec", 8, 6, 100}}} }},
    {"Render", {
+    {"Shaders", {{Kind::Slider, "Warmth", 0.6f, 0, 1}, {Kind::Slider, "Bloom", 0.5f, 0, 1},
+                 {Kind::Slider, "Vignette", 0.3f, 0, 1}, {Kind::Slider, "Sharpen", 0.3f, 0, 1}}},
+    {"HUD", {{Kind::Bool, "Coordinates", 1}}},
     {"Hole Detector", {
         {Kind::Bool, "Purple Highlights", 1},
         {Kind::Bool, "Detect 1x2 Tunnels", 1},
@@ -53,6 +56,7 @@ inline std::vector<Category> g_categories = {
 }},
 {"Player", {}},
 {"Misc", {
+    {"Spotify Lyrics"},
 {"ESP", {
     {Kind::Mode, "Show", 0, 0, 2,
      {"Zombies", "Monsters", "All"}},

@@ -333,11 +333,6 @@ void Tick(JNIEnv* env) {
     if (!screen) { AimAssist(env, player, world); KillAura(env, mc, player, world); }
 
     Module* trigger = Find("Trigger Bot");
-    static bool toggleWasDown = false;
-    bool toggleDown = (GetAsyncKeyState(int(trigger->settings[3].value)) & 0x8000) != 0;
-    // MouseDrawCursor is on while the Controller menu is open, such as when rebinding.
-    if (toggleDown && !toggleWasDown && !screen && !ImGui::GetIO().MouseDrawCursor) trigger->enabled = !trigger->enabled;
-    toggleWasDown = toggleDown;
     if (delay > 0) --delay;
     jobject target = env->GetObjectField(mc, fTarget);
     double reach = 3.0 + trigger->settings[2].value;

@@ -27,8 +27,7 @@ inline std::vector<Category> g_categories = {
         {Kind::Slider, "Delay ticks", 1, 0, 10},
         {Kind::Multi, "Targets", 0, 0, 1,
          {"Players", "Mobs", "Animals"}, 2},
-        {Kind::Slider, "Extra reach", 1.0f, 1.0f, 9.0f},
-        {Kind::Key, "Toggle key", 'G'}
+        {Kind::Slider, "Extra reach", 1.0f, 1.0f, 9.0f}
     }},
 
 {"Kill Aura", {

@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
 
-enum class Kind { Slider, Mode, Multi, Bool };
+enum class Kind { Slider, Mode, Multi, Bool, Key };
 struct Setting {
     Kind kind; const char* name;
     float value = 0, min = 0, max = 1;        // Mode: value = index. Bool: 0 or 1.
@@ -18,6 +18,9 @@ struct Category { const char* name; std::vector<Module> modules; };
 
 inline std::vector<Category> g_categories = {
    {"Combat", {
+    {"Spear Swap", {{Kind::Slider, "Spear slot", 2, 1, 9},
+                    {Kind::Key, "Key", 'R'},
+                    {Kind::Bool, "Swap back", 1}}},
     {"Trigger Bot", {
         {Kind::Slider, "Delay ticks", 1, 0, 10},
         {Kind::Multi, "Targets", 0, 0, 1,

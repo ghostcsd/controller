@@ -1,3 +1,5 @@
+#define NOMINMAX
+#include <windows.h>
 #include "menu.h"
 #include "modules.h"
 #include <imgui.h>
@@ -43,6 +45,18 @@ void Icon(ImDrawList* d, int i, ImVec2 c) {
     else { d->AddCircle(c, 5, k, 0, 3); for (int n = 0; n < 8; ++n) { float a = n * 0.785f; line(6 * std::cos(a), 6 * std::sin(a), 9 * std::cos(a), 9 * std::sin(a)); } }
 }
 
+Setting* g_binding = nullptr; // the keybind waiting for a key press
+
+const char* KeyName(int key) {
+    static char name[32];
+    if (key == VK_MBUTTON) return "Middle mouse";
+    if (key == VK_XBUTTON1) return "Mouse 4";
+    if (key == VK_XBUTTON2) return "Mouse 5";
+    UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
+    LONG extended = (key >= VK_PRIOR && key <= VK_DELETE) ? 1 << 24 : 0; // arrows and friends
+    return GetKeyNameTextA(LONG(scan << 16) | extended, name, sizeof name) ? name : "?";
+}
+
 // Draws one setting at (x, y) and returns the height it used.
 float Draw(Setting& s, float x, float y, float w, float a) {
     ImDrawList* d = ImGui::GetWindowDrawList();
@@ -52,7 +66,23 @@ float Draw(Setting& s, float x, float y, float w, float a) {
         ImGui::SetCursorScreenPos({px, py});
         return ImGui::InvisibleButton(id, {pw, ph});
     };
-    if (s.kind == Kind::Bool) {
+    if (s.kind == Kind::Key) {
+        if (hit("k", x, y, w, 22)) g_binding = &s;
+        else if (g_binding == &s) {
+            if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) g_binding = nullptr;
+            else for (int key = 4; key < 255; ++key) {
+                // Skip the generic modifiers and the keys that close or unload the menu.
+                if ((key >= VK_SHIFT && key <= VK_MENU) || key == VK_RSHIFT || key == VK_END) continue;
+                if (GetAsyncKeyState(key) & 0x8000) { s.value = float(key); g_binding = nullptr; break; }
+            }
+        }
+        bool waiting = g_binding == &s;
+        const char* shown = waiting ? "Press a key..." : KeyName(int(s.value));
+        Text(d, g_body, 14, x, y + 2, Col(160, 155, 172, a), s.name);
+        Text(d, g_body, 14, x + w - g_body->CalcTextSizeA(14, FLT_MAX, 0, shown).x, y + 2,
+             waiting ? Accent(a) : Col(255, 255, 255, a), shown);
+        used = 26;
+    } else if (s.kind == Kind::Bool) {
         if (hit("b", x, y, w, 20)) s.value = s.value > 0 ? 0.f : 1.f;
         Approach(s.anim, s.value);
         ImU32 c = Col(int(Lerp(230, 100, s.anim)), int(Lerp(80, 225, s.anim)), 110, a);
@@ -159,7 +189,7 @@ bool menu::Draw(bool open) {
         ImGui::PushID(i);
         char id[8]; std::snprintf(id, sizeof id, "##c%d", i);
         ImGui::SetNextWindowPos(pos);
-        ImGui::SetNextWindowSize({w, std::max(c.height, 52.f)});
+        ImGui::SetNextWindowSize({w, std::max(screen.y - 40, 100.f)});
         ImGui::Begin(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove);
         ImDrawList* d = ImGui::GetWindowDrawList();
         ImVec2 end{pos.x + w, pos.y + std::max(c.height, 52.f)};
@@ -175,7 +205,7 @@ bool menu::Draw(bool open) {
         d->AddRectFilledMultiColor({pos.x + w / 2 - half, pos.y + 42}, {pos.x + w / 2, pos.y + 43}, Accent(0), Accent(), Accent(), Accent(0));
         d->AddRectFilledMultiColor({pos.x + w / 2, pos.y + 42}, {pos.x + w / 2 + half, pos.y + 43}, Accent(), Accent(0), Accent(0), Accent());
         ImGui::SetCursorScreenPos({pos.x + 6, pos.y + 52});
-        ImGui::BeginChild("list", {w - 12, std::max(c.height - 58, 1.f)}, ImGuiChildFlags_None,
+        ImGui::BeginChild("list", {w - 12, std::max(screen.y - 100, 40.f)}, ImGuiChildFlags_None,
             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
         float top = ImGui::GetCursorPosY();
         for (auto& m : cat.modules) Row(m, w - 12);

@@ -18,6 +18,7 @@
 namespace {
 JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
 bool ready, tried, holdingJump; int delay, total;
+jmethodID getInventory, doAttack; jfieldID fSlot; int returnSlot = -1; bool keyWasDown;
 jmethodID getGamma; jfieldID fSwinging, fSwingTicks; jobject savedGamma; unsigned swingClock;
 jmethodID eyeY, getPitch, setYaw, setPitch, canSee;
 std::string error;
@@ -103,6 +104,18 @@ bool Connect(JNIEnv* env) {
     if (!fSwinging) env->ExceptionClear();
     fSwingTicks = env->GetFieldID(Living, "field_6279", "I");
     if (!fSwingTicks) env->ExceptionClear();
+    getInventory = env->GetMethodID(Player, "method_31548", "()Lnet/minecraft/class_1661;");
+    if (!getInventory) env->ExceptionClear();
+    doAttack = env->GetMethodID(Minecraft, "method_1536", "()Z");
+    if (!doAttack) env->ExceptionClear();
+    jclass inventoryClass = nullptr; // found through the method's return type
+    if (getInventory) {
+        jobject reflected = env->ToReflectedMethod(Player, getInventory, JNI_FALSE);
+        inventoryClass = (jclass)env->CallObjectMethod(reflected,
+            env->GetMethodID(env->GetObjectClass(reflected), "getReturnType", "()Ljava/lang/Class;"));
+    }
+    if (inventoryClass) fSlot = env->GetFieldID(inventoryClass, "field_7545", "I");
+    if (!fSlot) env->ExceptionClear();
     M(tickMethod, Minecraft, "method_1574", "()V")
     return true;
 }
@@ -242,6 +255,23 @@ void Visuals(JNIEnv* env, jobject player, jobject options) {
     }
 }
 
+// Key press: select the spear and attack in the same tick, then go back on the next one.
+void SpearSwap(JNIEnv* env, jobject mc, jobject player, bool screen) {
+    Module* swap = Find("Spear Swap");
+    if (!swap || !getInventory || !doAttack || !fSlot) return;
+    jobject inventory = env->CallObjectMethod(player, getInventory);
+    if (returnSlot >= 0) { env->SetIntField(inventory, fSlot, returnSlot); returnSlot = -1; }
+    int key = int(swap->settings[1].value); // chosen in the menu
+    bool down = (GetAsyncKeyState(key) & 0x8000) != 0;
+    bool pressed = down && !keyWasDown;
+    keyWasDown = down;
+    if (!swap->enabled || screen || !pressed) return;
+    int current = env->GetIntField(inventory, fSlot);
+    if (swap->settings[2].value > 0) returnSlot = current;
+    env->SetIntField(inventory, fSlot, int(swap->settings[0].value + 0.5f) - 1);
+    env->CallBooleanMethod(mc, doAttack); // the game's own left-click attack
+}
+
 void Tick(JNIEnv* env) {
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
     jobject player = env->GetObjectField(mc, fPlayer), world = env->GetObjectField(mc, fWorld);
@@ -251,6 +281,7 @@ void Tick(JNIEnv* env) {
     jobject options = env->GetObjectField(mc, fOptions);
 
     Visuals(env, player, options);
+    SpearSwap(env, mc, player, screen);
 
     Module* custom = Find("Custom FOV");
     if (custom->enabled) {

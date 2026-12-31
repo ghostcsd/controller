@@ -18,6 +18,8 @@ struct Category { const char* name; std::vector<Module> modules; };
 
 inline std::vector<Category> g_categories = {
    {"Combat", {
+    {"Anti Knockback", {{Kind::Slider, "Sideways kept %", 0, 0, 100},
+                        {Kind::Slider, "Upward kept %", 100, 0, 100}}},
     {"Spear Swap", {{Kind::Slider, "Spear slot", 2, 1, 9},
                     {Kind::Key, "Key", 'R'},
                     {Kind::Bool, "Swap back", 1}}},
@@ -25,7 +27,8 @@ inline std::vector<Category> g_categories = {
         {Kind::Slider, "Delay ticks", 1, 0, 10},
         {Kind::Multi, "Targets", 0, 0, 1,
          {"Players", "Mobs", "Animals"}, 2},
-        {Kind::Slider, "Extra reach", 1.0f, 1.0f, 9.0f}
+        {Kind::Slider, "Extra reach", 1.0f, 1.0f, 9.0f},
+        {Kind::Key, "Toggle key", 'G'}
     }},
 
 {"Kill Aura", {

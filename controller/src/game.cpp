@@ -18,6 +18,7 @@
 namespace {
 JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
 bool ready, tried, holdingJump; int delay, total;
+jfieldID fHurt; int lastHurt;
 jmethodID getInventory, doAttack; jfieldID fSlot; int returnSlot = -1; bool keyWasDown;
 jmethodID getGamma; jfieldID fSwinging, fSwingTicks; jobject savedGamma; unsigned swingClock;
 jmethodID eyeY, getPitch, setYaw, setPitch, canSee;
@@ -116,6 +117,8 @@ bool Connect(JNIEnv* env) {
     }
     if (inventoryClass) fSlot = env->GetFieldID(inventoryClass, "field_7545", "I");
     if (!fSlot) env->ExceptionClear();
+    fHurt = env->GetFieldID(Living, "field_6235", "I");
+    if (!fHurt) env->ExceptionClear();
     M(tickMethod, Minecraft, "method_1574", "()V")
     return true;
 }
@@ -272,6 +275,20 @@ void SpearSwap(JNIEnv* env, jobject mc, jobject player, bool screen) {
     env->CallBooleanMethod(mc, doAttack); // the game's own left-click attack
 }
 
+// Shrinks your velocity on the first tick of a hit.
+void AntiKnockback(JNIEnv* env, jobject player) {
+    Module* anti = Find("Anti Knockback");
+    if (!anti || !fHurt) return;
+    int hurt = env->GetIntField(player, fHurt);
+    if (anti->enabled && hurt > lastHurt) {
+        double side = anti->settings[0].value / 100.0, up = anti->settings[1].value / 100.0;
+        jobject v = env->CallObjectMethod(player, getVelocity);
+        env->CallVoidMethod(player, setVelocity, env->GetDoubleField(v, fVx) * side,
+            env->GetDoubleField(v, fVy) * up, env->GetDoubleField(v, fVz) * side);
+    }
+    lastHurt = hurt;
+}
+
 void Tick(JNIEnv* env) {
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
     jobject player = env->GetObjectField(mc, fPlayer), world = env->GetObjectField(mc, fWorld);
@@ -280,6 +297,7 @@ void Tick(JNIEnv* env) {
     bool screen = env->GetObjectField(mc, fScreen) != nullptr;
     jobject options = env->GetObjectField(mc, fOptions);
 
+    AntiKnockback(env, player);
     Visuals(env, player, options);
     SpearSwap(env, mc, player, screen);
 
@@ -315,6 +333,11 @@ void Tick(JNIEnv* env) {
     if (!screen) { AimAssist(env, player, world); KillAura(env, mc, player, world); }
 
     Module* trigger = Find("Trigger Bot");
+    static bool toggleWasDown = false;
+    bool toggleDown = (GetAsyncKeyState(int(trigger->settings[3].value)) & 0x8000) != 0;
+    // MouseDrawCursor is on while the Controller menu is open, such as when rebinding.
+    if (toggleDown && !toggleWasDown && !screen && !ImGui::GetIO().MouseDrawCursor) trigger->enabled = !trigger->enabled;
+    toggleWasDown = toggleDown;
     if (delay > 0) --delay;
     jobject target = env->GetObjectField(mc, fTarget);
     double reach = 3.0 + trigger->settings[2].value;

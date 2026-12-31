@@ -174,6 +174,40 @@ void KillAura(JNIEnv* env, jobject mc, jobject player, jobject world) {
     env->CallVoidMethod(player, swing, env->GetStaticObjectField(Hand, fMainHand));
 }
 
+// The living entity the crosshair points at within reach, for distances past vanilla's 3 blocks.
+jobject LookedAt(JNIEnv* env, jobject player, jobject world, double reach) {
+    const double rad = 0.01745329251;
+    double px = env->CallDoubleMethod(player, getX), py = env->CallDoubleMethod(player, eyeY), pz = env->CallDoubleMethod(player, getZ);
+    double yaw = env->CallFloatMethod(player, entityYaw) * rad, pitch = env->CallFloatMethod(player, getPitch) * rad;
+    double dir[3] = {-std::sin(yaw) * std::cos(pitch), -std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+    double eye[3] = {px, py, pz}, best = reach;
+    jobject found = nullptr;
+    jobject it = env->CallObjectMethod(env->CallObjectMethod(world, entities), iterator);
+    while (env->CallBooleanMethod(it, hasNext)) {
+        jobject e = env->CallObjectMethod(it, next);
+        bool keep = false;
+        if (env->IsInstanceOf(e, Living) && !env->IsSameObject(e, player) && env->CallBooleanMethod(e, alive)) {
+            double x = env->CallDoubleMethod(e, getX), y = env->CallDoubleMethod(e, getY), z = env->CallDoubleMethod(e, getZ);
+            double lo[3] = {x - 0.35, y, z - 0.35}, hi[3] = {x + 0.35, env->CallDoubleMethod(e, eyeY) + 0.3, z + 0.35};
+            double enter = 0, leave = best; // ray against the entity's box
+            for (int i = 0; i < 3; ++i) {
+                double d = std::fabs(dir[i]) < 1e-6 ? 1e-6 : dir[i];
+                double a = (lo[i] - eye[i]) / d, b = (hi[i] - eye[i]) / d;
+                if (a > b) std::swap(a, b);
+                if (a > enter) enter = a;
+                if (b < leave) leave = b;
+            }
+            if (enter <= leave && (!canSee || env->CallBooleanMethod(player, canSee, e))) {
+                best = enter; keep = true;
+                if (found) env->DeleteLocalRef(found);
+                found = e;
+            }
+        }
+        if (!keep) env->DeleteLocalRef(e);
+    }
+    return found;
+}
+
 void Tick(JNIEnv* env) {
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
     jobject player = env->GetObjectField(mc, fPlayer), world = env->GetObjectField(mc, fWorld);
@@ -216,6 +250,9 @@ void Tick(JNIEnv* env) {
     Module* trigger = Find("Trigger Bot");
     if (delay > 0) --delay;
     jobject target = env->GetObjectField(mc, fTarget);
+    double reach = 3.0 + trigger->settings[2].value;
+    if (trigger->enabled && !screen && delay == 0 && reach > 3.05 && (!target || !env->IsInstanceOf(target, Living)))
+        target = LookedAt(env, player, world, reach);
     if (trigger->enabled && !screen && target && delay == 0 && env->IsInstanceOf(target, Living)
         && env->CallBooleanMethod(target, alive) && env->CallFloatMethod(player, cooldown, 0.0f) >= 1.0f) {
         unsigned mask = trigger->settings[1].mask;

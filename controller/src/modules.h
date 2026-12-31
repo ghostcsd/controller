@@ -45,6 +45,8 @@ inline std::vector<Category> g_categories = {
     {"Movement", { {"Bunny Hop", {{Kind::Bool, "Speed boost", 1},
                               {Kind::Slider, "Blocks per sec", 8, 6, 100}}} }},
    {"Render", {
+    {"Full Bright"},
+    {"Slow Swing", {{Kind::Slider, "Times slower", 3, 2, 6}}},
     {"Shaders", {{Kind::Slider, "Warmth", 0.6f, 0, 1}, {Kind::Slider, "Bloom", 0.5f, 0, 1},
                  {Kind::Slider, "Vignette", 0.3f, 0, 1}, {Kind::Slider, "Sharpen", 0.3f, 0, 1}}},
     {"HUD", {{Kind::Bool, "Coordinates", 1}}},

@@ -18,6 +18,7 @@
 namespace {
 JavaVM* vm; jvmtiEnv* ti; jmethodID tickMethod; jclass Hook; bool hooking, patched;
 bool ready, tried, holdingJump; int delay, total;
+jmethodID getGamma; jfieldID fSwinging, fSwingTicks; jobject savedGamma; unsigned swingClock;
 jmethodID eyeY, getPitch, setYaw, setPitch, canSee;
 std::string error;
 struct Pos { double x, y, z, dist; float yaw; int kind; }; // kind: 0 box, 1 zombie, 2 player
@@ -95,6 +96,13 @@ bool Connect(JNIEnv* env) {
     M(setYaw, Entity, "method_36456", "(F)V") M(setPitch, Entity, "method_36457", "(F)V")
     canSee = env->GetMethodID(Living, "method_6057", "(Lnet/minecraft/class_1297;)Z"); // optional wall check
     if (!canSee) env->ExceptionClear();
+    // Optional: a wrong name here only disables that one module.
+    getGamma = env->GetMethodID(Options, "method_42473", "()Lnet/minecraft/class_7172;");
+    if (!getGamma) env->ExceptionClear();
+    fSwinging = env->GetFieldID(Living, "field_6252", "Z");
+    if (!fSwinging) env->ExceptionClear();
+    fSwingTicks = env->GetFieldID(Living, "field_6279", "I");
+    if (!fSwingTicks) env->ExceptionClear();
     M(tickMethod, Minecraft, "method_1574", "()V")
     return true;
 }
@@ -208,6 +216,32 @@ jobject LookedAt(JNIEnv* env, jobject player, jobject world, double reach) {
     return found;
 }
 
+
+void RestoreGamma(JNIEnv* env, jobject options) {
+    if (!savedGamma) return;
+    env->SetObjectField(env->CallObjectMethod(options, getGamma), fOptionValue, savedGamma);
+    env->DeleteGlobalRef(savedGamma);
+    savedGamma = nullptr;
+}
+
+void Visuals(JNIEnv* env, jobject player, jobject options) {
+    if (Find("Full Bright")->enabled && getGamma && fOptionValue) {
+        jobject option = env->CallObjectMethod(options, getGamma);
+        if (!savedGamma) savedGamma = env->NewGlobalRef(env->GetObjectField(option, fOptionValue));
+        jclass boxed = env->FindClass("java/lang/Double");
+        env->SetObjectField(option, fOptionValue, env->CallStaticObjectMethod(boxed,
+            env->GetStaticMethodID(boxed, "valueOf", "(D)Ljava/lang/Double;"), 16.0));
+    } else RestoreGamma(env, options);
+
+    // Holds the swing animation back on most ticks. Only changes what you see.
+    Module* slow = Find("Slow Swing");
+    if (slow->enabled && fSwinging && fSwingTicks && env->GetBooleanField(player, fSwinging)
+        && ++swingClock % unsigned(slow->settings[0].value + 0.5f) != 0) {
+        int ticks = env->GetIntField(player, fSwingTicks);
+        if (ticks >= 0) env->SetIntField(player, fSwingTicks, ticks - 1);
+    }
+}
+
 void Tick(JNIEnv* env) {
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
     jobject player = env->GetObjectField(mc, fPlayer), world = env->GetObjectField(mc, fWorld);
@@ -215,6 +249,8 @@ void Tick(JNIEnv* env) {
     if (!player || !world) return;
     bool screen = env->GetObjectField(mc, fScreen) != nullptr;
     jobject options = env->GetObjectField(mc, fOptions);
+
+    Visuals(env, player, options);
 
     Module* custom = Find("Custom FOV");
     if (custom->enabled) {
@@ -501,6 +537,11 @@ void game::Shutdown() {
         env->UnregisterNatives(Hook);
     }
     if (ready) {
+        if (savedGamma && env->PushLocalFrame(16) == 0) {
+            jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
+            RestoreGamma(env, env->GetObjectField(mc, fOptions));
+            env->PopLocalFrame(nullptr);
+        }
         if (savedFov && env->PushLocalFrame(16) == 0) {
             jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
             SetFov(env, env->GetObjectField(mc, fOptions), savedFov);

@@ -408,20 +408,11 @@ bool Install(JNIEnv* env) {
 }
 
 // Where the camera looks, for the sky and rain effects.
-bool NoScreenOrChat(JNIEnv* env, jobject screen) {
-    if (!screen) return true;
-    char* sig = nullptr;
-    if (ti->GetClassSignature(env->GetObjectClass(screen), &sig, nullptr) != 0) return false;
-    bool chat = !strcmp(sig, "Lnet/minecraft/class_408;") || !strcmp(sig, "Lnet/minecraft/class_433;"); // chat, Esc menu
-    ti->Deallocate((unsigned char*)sig);
-    return chat;
-}
-
 void UpdateCamera(JNIEnv* env) {
     shader::camera.inWorld = false;
     if (env->PushLocalFrame(16) != 0) return;
     jobject mc = env->CallStaticObjectMethod(Minecraft, getInstance);
-    if (env->GetObjectField(mc, fPlayer) && NoScreenOrChat(env, env->GetObjectField(mc, fScreen))) {
+    if (env->GetObjectField(mc, fPlayer)) {
         jobject cam = env->CallObjectMethod(env->GetObjectField(mc, fRenderer), getCamera);
         jobject option = env->CallObjectMethod(env->GetObjectField(mc, fOptions), getFov);
         shader::camera = {env->GetFloatField(cam, fYaw), env->GetFloatField(cam, fPitch),
